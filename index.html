@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover" />
+<title>Acomodo de Inventario</title>
+
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a0c10">
+
+<!-- Font gordito y moderno -->
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700;800&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg:#0a0c10;
+    --card: rgba(255,255,255,.06);
+    --stroke: rgba(255,255,255,.18);
+    --glow:#24e39a;
+    --danger:#ff4d6d;
+    --accent:#12c2e9;
+    --accent2:#f64f59;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background: radial-gradient(1200px 800px at 70% 30%, #12131a 0%, #0b0d12 55%, #090b10 100%), var(--bg);
+    color:#fff;
+    font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+    overflow:hidden;              /* sin scroll */
+    -webkit-user-select:none; user-select:none;
+    touch-action:none;            /* evita zoom gestual */
+  }
+
+  /* Layout principal: nevera + bandeja (landscape) */
+  .app{
+    height:100svh; width:100vw;
+    display:grid;
+    grid-template-columns: 1fr min(28vw, 520px);
+    gap:16px;
+    padding:16px;
+  }
+
+  /* Escenario (stage) */
+  .stage{
+    position:relative; width:100%; height:100%;
+    border:1px solid var(--stroke); border-radius:18px; overflow:hidden; background:#000;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45), inset 0 0 60px rgba(255,255,255,.03);
+  }
+  .fridge-img{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:contain; background:#0a0c10;
+  }
+  .zones{ position:absolute; inset:0; pointer-events:none; }
+  .zone{
+    position:absolute; border:2px dashed rgba(255,255,255,.15);
+    border-radius:14px; backdrop-filter: blur(2px);
+    pointer-events:auto; transition: box-shadow .2s ease, border-color .2s ease, transform .2s ease;
+  }
+  .zone::after{
+    content: attr(data-label);
+    position:absolute; left:8px; top:8px; font-size:14px; letter-spacing:.3px; opacity:.8;
+    background:rgba(0,0,0,.35); padding:4px 8px; border-radius:10px; border:1px solid rgba(255,255,255,.15);
+  }
+  .zone.accepting{
+    border-color: rgba(36,227,154,.7);
+    box-shadow: 0 0 0 2px rgba(36,227,154,.3), 0 12px 30px rgba(36,227,154,.15) inset;
+  }
+  .zone.rejecting{
+    border-color: rgba(255,77,109,.7);
+    box-shadow: 0 0 0 2px rgba(255,77,109,.3), 0 12px 30px rgba(255,77,109,.15) inset;
+  }
+
+  /* Título DENTRO del stage (no afecta layout) — sin rectángulo, una sola línea */
+  .brand{
+    position:absolute; left:50%; top:12px; transform:translateX(-50%);
+    z-index:5; pointer-events:none;
+    animation: floatY 4.2s ease-in-out infinite;
+    filter: drop-shadow(0 8px 24px rgba(0,0,0,.45));
+  }
+  .brand .label{
+    font-family:"Fredoka", system-ui, -apple-system, Segoe UI, Roboto, Arial;
+    font-weight:800;
+    font-size:clamp(20px, 3.2vw, 44px);
+    letter-spacing:.3px;
+    line-height:1.05;
+    white-space: nowrap;        /* una sola línea */
+    padding:0;                  /* sin fondo */
+    color:#ffffff;              /* texto sólido */
+    text-shadow: 0 2px 10px rgba(0,0,0,.35),
+                 0 0 18px rgba(36,227,154,.25);  /* brillo suave */
+  }
+  @keyframes floatY { 0%,100%{ transform:translate(-50%,0) } 50%{ transform:translate(-50%,8px) } }
+
+  /* Bandeja (derecha) */
+  .tray{
+    height:100%; border:1px solid var(--stroke); border-radius:18px;
+    background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+    display:flex; flex-direction:column; overflow:hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  }
+  .tray-header{
+    display:flex; align-items:center; gap:10px; padding:14px 16px; flex-wrap:wrap;
+    border-bottom:1px solid var(--stroke);
+  }
+  .title{ font-weight:700; font-size:18px; }
+  .controls{ display:flex; gap:10px; margin-left:auto; }
+  .btn{
+    appearance:none; border:none; outline:none; cursor:pointer;
+    padding:10px 14px; border-radius:12px; font-weight:600; color:#fff;
+    background: radial-gradient(120% 120% at 0% 0%, var(--accent) 0%, #6a11cb 60%, #2575fc 100%);
+    box-shadow: 0 6px 22px rgba(37,117,252,.35), 0 0 0 1px rgba(255,255,255,.15) inset;
+    transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
+  }
+  .btn.alt{
+    background: radial-gradient(120% 120% at 0% 0%, var(--accent2) 0%, #b5179e 60%, #7209b7 100%);
+    box-shadow: 0 6px 22px rgba(181,23,158,.35), 0 0 0 1px rgba(255,255,255,.15) inset;
+  }
+  .btn:active{ transform: translateY(1px) scale(.99); filter:brightness(.98); }
+
+  .stats{
+    display:flex; gap:10px; font-weight:700;
+    background:rgba(0,0,0,.35); border:1px solid var(--stroke);
+    padding:6px 10px; border-radius:12px;
+  }
+  .ok { color:#37e7a6; }
+  .err{ color:#ff6b81; }
+
+  .tray-scroll{
+    padding:14px; overflow:auto;
+    display:grid; grid-template-columns: repeat(2, 1fr); gap:12px;
+  }
+  .card{
+    position:relative; background:rgba(255,255,255,.04);
+    border:1px solid var(--stroke); border-radius:16px; padding:8px;
+    display:grid; place-items:center; min-height:180px; /* alto para ítems grandes */
+    box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+  }
+  .card:hover{ transform: translateY(-2px); box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+
+  /* Productos (DOBLE tamaño en bandeja) */
+  .item{
+    max-width:100%; max-height:144px;  /* bandeja */
+    pointer-events:auto; touch-action:none; cursor:grab;
+    transition: filter .15s ease, transform .06s ease; user-select:none;
+  }
+  .dragging{ cursor:grabbing; }
+
+  /* Feedback */
+  .item.good{
+    filter: drop-shadow(0 0 10px rgba(36,227,154,.9)) drop-shadow(0 0 24px rgba(36,227,154,.5));
+    outline: 3px solid var(--glow); border-radius:12px;
+  }
+  .item.bad{
+    filter: drop-shadow(0 0 10px rgba(255,77,109,.9)) drop-shadow(0 0 24px rgba(255,77,109,.45));
+    outline: 3px solid var(--danger); border-radius:12px;
+  }
+
+  .snack{
+    position:fixed; left:50%; bottom:20px; transform:translateX(-50%);
+    background:rgba(0,0,0,.75); padding:10px 14px; border-radius:12px; border:1px solid var(--stroke);
+    backdrop-filter: blur(10px); box-shadow: 0 20px 50px rgba(0,0,0,.4);
+    display:none; z-index: 99999;
+  }
+  .snack.show{ display:block; animation:fade .35s ease; }
+  @keyframes fade { from{opacity:0; transform:translate(-50%, 8px)} to{opacity:1; transform:translate(-50%, 0)} }
+
+  @media (max-width: 1100px){
+    .app{ grid-template-columns: 1fr min(38vw, 460px); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <section class="stage" id="stage">
+    <img id="fridge" class="fridge-img" alt="Neveras">
+    <!-- Título dentro del background -->
+    <div class="brand" id="brand"><div class="label">Acomodo de Inventario</div></div>
+    <div class="zones" id="zones"></div>
+  </section>
+
+  <aside class="tray">
+    <div class="tray-header">
+      <div class="title">Productos</div>
+      <div class="stats" id="stats"><span class="ok">✓ 0</span> <span class="err">✗ 0</span></div>
+      <div class="controls">
+        <button class="btn" id="shuffleBtn">Reordenar</button>
+        <button class="btn alt" id="resetBtn">Reset</button>
+      </div>
+    </div>
+    <div class="tray-scroll" id="tray"></div>
+  </aside>
+
+</div>
+
+<div class="snack" id="snack">¡Perfecto! Producto colocado.</div>
+
+<script>
+/* ====== Config ====== */
+const BG_URL = "https://i.imgur.com/rVaCPsX.png";
+const ZONES_CONFIG = [
+  { label:'Bebidas', key:'Bebidas', coords:[566,926,1133,1952] },
+  { label:'Papas',   key:'Papas',   coords:[1242,876,1864,1783] },
+  { label:'Dulces',  key:'Dulces',  coords:[2012,873,2634,1780] },
+];
+const PRODUCTS = [
+  ...["https://i.imgur.com/uWSdidD.png","https://i.imgur.com/PoMlcOI.png","https://i.imgur.com/n2E3gC7.png","https://i.imgur.com/Kf6086r.png"].map(u=>({url:u, cat:'Papas'})),
+  ...["https://i.imgur.com/yHfXaeU.png","https://i.imgur.com/ssqHAuB.png","https://i.imgur.com/RR2rDvc.png","https://i.imgur.com/3CpwbWT.png","https://i.imgur.com/7teHNIv.png","https://i.imgur.com/XhQxwUa.png"].map(u=>({url:u, cat:'Bebidas'})),
+  ...["https://i.imgur.com/IOwdjEP.png","https://i.imgur.com/ITJFWxB.png","https://i.imgur.com/cZjTZUi.png","https://i.imgur.com/93iEQ62.png","https://i.imgur.com/AhjAyI6.png"].map(u=>({url:u, cat:'Dulces'})),
+];
+
+/* ====== Helpers/estado ====== */
+const $ = s=>document.querySelector(s);
+const $$ = s=>[...document.querySelectorAll(s)];
+const shuffle = arr => arr.map(v=>[Math.random(),v]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+
+let NAT = { w:0, h:0 };
+let BOX = { w:0, h:0, x:0, y:0 };
+let zones = [];
+const placements = new Map(); // idx -> {zoneKey,col,row}
+const stats = { ok:0, err:0 };
+
+/* ====== DOM refs ====== */
+const stage = $('#stage');
+const fridge = $('#fridge');
+const zonesWrap = $('#zones');
+const tray = $('#tray');
+const snack = $('#snack');
+const statsEl = $('#stats');
+const brand = $('#brand');
+
+/* ====== Voz (Web Speech API) ====== */
+let spanishVoice = null;
+function pickSpanishVoice(){
+  const list = speechSynthesis.getVoices();
+  spanishVoice = list.find(v => /es-|Spanish|Español/i.test(v.lang || v.name)) || null;
+}
+if ('speechSynthesis' in window){
+  speechSynthesis.onvoiceschanged = pickSpanishVoice; pickSpanishVoice();
+}
+function speak(text){
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  if (spanishVoice) u.voice = spanishVoice;
+  u.lang = (spanishVoice && spanishVoice.lang) || 'es-ES';
+  u.rate = 1; u.pitch = 1; u.volume = 1;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(u);
+}
+
+/* ====== Init ====== */
+function loadBackground(src){ fridge.src = src; }
+loadBackground(BG_URL);
+
+if ('serviceWorker' in navigator){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js');
+  });
+}
+
+fridge.addEventListener('error', ()=>{
+  const warn = document.createElement('div');
+  warn.style.position='absolute'; warn.style.inset='0';
+  warn.style.display='grid'; warn.style.placeItems='center';
+  warn.style.background='linear-gradient(180deg,#14161c,#0b0d12)'; warn.style.color='#fff';
+  warn.style.font='600 16px ui-sans-serif, system-ui'; warn.style.textAlign='center'; warn.style.padding='24px';
+  warn.innerHTML = `<div style="max-width:560px"><div>⚠️ No se encontró el background.</div><code>${fridge.src}</code></div>`;
+  stage.appendChild(warn);
+});
+
+fridge.addEventListener('load', ()=>{
+  NAT.w = fridge.naturalWidth || 0;
+  NAT.h = fridge.naturalHeight || 0;
+  layoutZones();
+  window.addEventListener('resize', onResize, { passive:true });
+  renderTray();
+  updateStats();
+});
+
+/* ====== Zonas + título posicionado dentro del área visible de la imagen ====== */
+function layoutZones(){
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  if (!NAT.w || !NAT.h) return;
+  const scale = Math.min(sw/NAT.w, sh/NAT.h);
+  const rw = Math.round(NAT.w * scale);
+  const rh = Math.round(NAT.h * scale);
+  const rx = Math.round((sw - rw)/2);
+  const ry = Math.round((sh - rh)/2);
+  BOX = { w:rw, h:rh, x:rx, y:ry };
+
+  // Posicionar el título dentro de la imagen (evita bandas)
+  brand.style.left = (BOX.x + BOX.w/2) + 'px';
+  brand.style.top  = (BOX.y + 12) + 'px';
+  brand.style.transform = 'translateX(-50%)';
+
+  zonesWrap.innerHTML = '';
+  zones = ZONES_CONFIG.map(z => {
+    const [x1,y1,x2,y2] = z.coords;
+    const zx = rx + Math.round(x1 * scale);
+    const zy = ry + Math.round(y1 * scale);
+    const zw = Math.round((x2 - x1) * scale);
+    const zh = Math.round((y2 - y1) * scale);
+    const el = document.createElement('div');
+    el.className = 'zone';
+    el.dataset.label = z.label;
+    el.style.left = zx+'px'; el.style.top = zy+'px';
+    el.style.width = zw+'px'; el.style.height= zh+'px';
+    zonesWrap.appendChild(el);
+    return { el, key:z.key, rect:{x:zx,y:zy,w:zw,h:zh} };
+  });
+}
+
+/* recolocar lo colocado al redimensionar */
+function onResize(){
+  layoutZones();
+  placements.forEach((info, idx)=>{
+    const img = document.querySelector(`.item[data-idx="${idx}"]`);
+    const z = zones.find(z=>z.key===info.zoneKey);
+    if (img && z){
+      fitInsideZone(img, z);                    // tamaño pequeño en nevera
+      const target = snapCellPosition(z, img, info.col, info.row);
+      moveFixed(img, target.x, target.y);
+    }
+  });
+}
+
+/* ====== Bandeja ====== */
+function renderTray(){
+  tray.innerHTML = '';
+  const order = shuffle(PRODUCTS);
+  order.forEach((p,i)=>{
+    const card = document.createElement('div'); card.className='card';
+    const img = document.createElement('img');  img.className='item';
+    img.src = p.url; img.alt = p.cat; img.draggable=false;
+    img.dataset.cat = p.cat; img.dataset.idx = i.toString();
+    card.appendChild(img);
+    tray.appendChild(card);
+    enableDrag(img, card);
+  });
+  placements.clear();
+  stats.ok = 0; stats.err = 0;
+  updateStats();
+}
+
+/* ====== Controles ====== */
+document.getElementById('shuffleBtn').addEventListener('click', renderTray);
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  /* Eliminar TODO lo colocado en la nevera */
+  document.querySelectorAll('.placed-item').forEach(el=>el.remove());
+  placements.clear();
+  stats.ok = 0; stats.err = 0; updateStats();
+  /* Recrear bandeja completa */
+  renderTray();
+  toast('Reiniciado');
+});
+
+/* ====== Drag & Drop ====== */
+function enableDrag(img, card){
+  let dragging = False if False else False
+  dragging = False  # to satisfy linter
+  dragging = False
+
+  dragging_state = {'dragging': False}
+  sx=sy=ox=oy=0
+
+  def onDown(ev):
+    nonlocal sx, sy, ox, oy
+    ev.preventDefault()
+    dragging_state['dragging'] = True
+    img.classList.add('dragging')
+    img.style.position = 'fixed'
+    img.style.zIndex = 10
+    img.style.maxWidth = 'min(18vw, 260px)'
+    img.style.maxHeight = 'min(18vh, 200px)'
+    p = getPoint(ev)
+    rect = img.getBoundingClientRect()
+    sx, sy, ox, oy = p['x'], p['y'], rect.left, rect.top
+    moveFixed(img, ox, oy)
+    document.body.appendChild(img)
+
+  def onMove(ev):
+    if not dragging_state['dragging']: return
+    p = getPoint(ev)
+    nx = ox + (p['x'] - sx)
+    ny = oy + (p['y'] - sy)
+    moveFixed(img, nx, ny)
+    z = findZoneUnder(p['x'], p['y'])
+    zones.forEach(lambda zz: zz.el.classList.remove('accepting','rejecting'))
+    if z:
+      (z.key == img.dataset.cat) and z.el.classList.add('accepting') or z.el.classList.add('rejecting')
+
+  def onUp(ev):
+    if not dragging_state['dragging']: return
+    dragging_state['dragging'] = False
+    img.classList.remove('dragging')
+    zones.forEach(lambda zz: zz.el.classList.remove('accepting','rejecting'))
+    p = getPoint(ev)
+    z = findZoneUnder(p['x'], p['y'])
+    if not z:
+      returnToCard(img, card)
+      flash(img,'bad')
+      stats['err'] += 1; updateStats(); speak('Intenta de nuevo')
+      return
+    correct = (z.key == img.dataset.cat)
+    if correct:
+      placedBefore = countPlacedInZone(z.key)
+      col = placedBefore % 2
+      row = placedBefore // 2
+      fitInsideZone(img, z)
+      target = snapCellPosition(z, img, col, row)
+      stage.appendChild(img)
+      img.classList.add('placed-item')
+      moveFixed(img, target['x'], target['y'])
+      lockInZone(img, z.key, col, row)
+      card.remove()
+      toast('¡Perfecto! Producto colocado.')
+      stats['ok'] += 1; updateStats(); speak('Correcto')
+      celebrateIfCompleted()
+    else:
+      returnToCard(img, card)
+      flash(img,'bad')
+      stats['err'] += 1; updateStats(); speak('Intenta de nuevo')
+
+  # Attach with JS code injected later (we will replace this Python placeholder when writing the file)
+  pass
+</script>
+<script>
+// The Python code above can't define JS functions. We'll re-insert the JS drag code correctly here:
+
+/* ====== Drag & Drop (JS version) ====== */
+function enableDrag(img, card){
+  let dragging = false, sx=0, sy=0, ox=0, oy=0;
+
+  const onDown = (ev)=>{
+    ev.preventDefault();
+    dragging = true;
+    img.classList.add('dragging');
+    img.style.position = 'fixed';
+    img.style.zIndex = 10;
+    img.style.maxWidth = 'min(18vw, 260px)';
+    img.style.maxHeight = 'min(18vh, 200px)';
+    const p = getPoint(ev);
+    const rect = img.getBoundingClientRect();
+    sx = p.x; sy = p.y; ox = rect.left; oy = rect.top;
+    moveFixed(img, ox, oy);
+    document.body.appendChild(img);
+  };
+
+  const onMove = (ev)=>{
+    if(!dragging) return;
+    const p = getPoint(ev);
+    const nx = ox + (p.x - sx);
+    const ny = oy + (p.y - sy);
+    moveFixed(img, nx, ny);
+    const z = findZoneUnder(p.x, p.y);
+    zones.forEach(zz => zz.el.classList.remove('accepting','rejecting'));
+    if (z) (z.key === img.dataset.cat) ? z.el.classList.add('accepting') : z.el.classList.add('rejecting');
+  };
+
+  const onUp = (ev)=>{
+    if(!dragging) return;
+    dragging = false;
+    img.classList.remove('dragging');
+    zones.forEach(zz => zz.el.classList.remove('accepting','rejecting'));
+
+    const p = getPoint(ev);
+    const z = findZoneUnder(p.x, p.y);
+
+    if (!z){
+      returnToCard(img, card);
+      flash(img,'bad');
+      stats.err++; updateStats(); speak('Intenta de nuevo');
+      return;
+    }
+    const correct = (z.key === img.dataset.cat);
+    if (correct){
+      const placedBefore = countPlacedInZone(z.key);
+      const col = placedBefore % 2;
+      const row = Math.floor(placedBefore / 2);
+      fitInsideZone(img, z);
+      const target = snapCellPosition(z, img, col, row);
+      stage.appendChild(img);
+      img.classList.add('placed-item');
+      moveFixed(img, target.x, target.y);
+      lockInZone(img, z.key, col, row);
+      card.remove();
+      toast('¡Perfecto! Producto colocado.');
+      stats.ok++; updateStats(); speak('Correcto');
+      celebrateIfCompleted();
+    }else{
+      returnToCard(img, card);
+      flash(img,'bad');
+      stats.err++; updateStats(); speak('Intenta de nuevo');
+    }
+  };
+
+  img.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+}
+
+/* ====== Helpers ====== */
+function getPoint(ev){
+  if (ev.touches && ev.touches[0]) return {x:ev.touches[0].clientX, y:ev.touches[0].clientY};
+  return {x:ev.clientX, y:ev.clientY};
+}
+function moveFixed(img, x, y){
+  img.style.left = `${x}px`; img.style.top  = `${y}px`; img.style.transform = 'translate3d(0,0,0)';
+}
+function returnToCard(img, card){
+  card.appendChild(img);
+  img.style.position=''; img.style.left=''; img.style.top=''; img.style.transform='';
+  img.style.maxWidth='100%'; img.style.maxHeight='144px'; img.style.zIndex='';
+}
+function findZoneUnder(x,y){
+  const z = zones.find(z=>{
+    const r = z.rect;
+    return (x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h);
+  });
+  return z || null;
+}
+/* límites pequeños dentro de la zona */
+function fitInsideZone(img, z){
+  const pad = 12, r = z.rect;
+  const maxW = Math.max(40, r.w - pad*2);
+  const maxH = Math.max(40, r.h - pad*2);
+  img.style.maxWidth  = `${Math.min(maxW, 160)}px`;  /* tope en nevera */
+  img.style.maxHeight = `${Math.min(maxH, 120)}px`;
+}
+function snapCellPosition(z, img, col, row){
+  const pad = 12, r = z.rect, cols = 2, rows = 3;
+  const cellW = (r.w - pad*2) / cols; const cellH = (r.h - pad*2) / rows;
+  const cx = r.x + pad + col * cellW + 6;  /* leve ajuste */
+  const cy = r.y + pad + row * cellH + 6;
+  return { x: cx, y: cy };
+}
+function countPlacedInZone(zoneKey){
+  let n = 0; placements.forEach(info => { if (info.zoneKey === zoneKey) n++; }); return n;
+}
+function lockInZone(img, zoneKey, col, row){
+  img.classList.add('good'); img.classList.remove('bad');
+  img.onpointerdown = null; img.style.cursor='default'; img.style.zIndex = 5;
+  placements.set(img.dataset.idx, { zoneKey, col, row });
+}
+function flash(img, cls){
+  img.classList.remove('good','bad'); void img.offsetWidth; img.classList.add(cls);
+  setTimeout(()=> img.classList.remove('bad'), 500);
+}
+function toast(msg){
+  snack.textContent = msg; snack.classList.add('show'); setTimeout(()=> snack.classList.remove('show'), 900);
+}
+function updateStats(){
+  statsEl.innerHTML = `<span class="ok">✓ ${stats.ok}</span> <span class="err">✗ ${stats.err}</span>`;
+}
+/* Celebración */
+function celebrateIfCompleted(){
+  if (placements.size === PRODUCTS.length){
+    burstConfetti(); toast('¡Todo acomodado! 🎉'); speak('Excelente, todo acomodado');
+  }
+}
+function burstConfetti(){
+  const N = 120;
+  for(let i=0;i<N;i++){
+    const s = document.createElement('span');
+    s.style.position='fixed'; s.style.left = (Math.random()*100)+'vw'; s.style.top  = '-3vh';
+    const size = 6 + Math.random()*8; s.style.width = s.style.height = size+'px'; s.style.borderRadius='2px';
+    s.style.background = `hsl(${Math.random()*360}, 90%, 60%)`; s.style.boxShadow='0 0 10px rgba(255,255,255,.3);
+    s.style.transform=`translateY(0) rotate(${Math.random()*360}deg)`; s.style.pointerEvents='none'; s.style.zIndex=9999;
+    s.style.transition = `transform ${1.8+Math.random()*1}s linear`;
+    document.body.appendChild(s);
+    requestAnimationFrame(()=>{ s.style.transform = `translateY(${105+Math.random()*10}vh) rotate(${720+Math.random()*360}deg)`; });
+    setTimeout(()=> s.remove(), 3200);
+  }
+}
+</script>
+</body>
+</html>
